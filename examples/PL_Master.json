@@ -1,0 +1,194 @@
+{
+  "name": "PL_Master",
+  "properties": {
+    "description": "Master orchestration pipeline. Loads dimension tables in parallel first, then fact tables. Ensures referential integrity by loading dimensions before facts.",
+    "parameters": {
+      "SourceServerName": {
+        "type": "String",
+        "defaultValue": "my-source-server.database.windows.net"
+      },
+      "SourceDatabaseName": {
+        "type": "String",
+        "defaultValue": "SourceDB"
+      },
+      "SinkServerName": {
+        "type": "String",
+        "defaultValue": "my-sink-server.database.windows.net"
+      },
+      "SinkDatabaseName": {
+        "type": "String",
+        "defaultValue": "SinkDW"
+      },
+      "CustomerID": {
+        "type": "String",
+        "defaultValue": "ACME"
+      },
+      "FullReload": {
+        "type": "Bool",
+        "defaultValue": false
+      }
+    },
+    "activities": [
+      {
+        "name": "If_FullReload",
+        "type": "IfCondition",
+        "dependsOn": [],
+        "userProperties": [],
+        "typeProperties": {
+          "expression": {
+            "value": "@pipeline().parameters.FullReload",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "name": "Reset_Watermarks",
+              "type": "Script",
+              "dependsOn": [],
+              "policy": {
+                "timeout": "0.00:10:00",
+                "retry": 1,
+                "retryIntervalInSeconds": 30
+              },
+              "linkedServiceName": {
+                "referenceName": "AzureSqlDatabase1",
+                "type": "LinkedServiceReference"
+              },
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "type": "NonQuery",
+                    "text": "UPDATE dbo.Watermark SET LastWatermarkValue = '1900-01-01'"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "Copy_Dim_Customer",
+        "type": "ExecutePipeline",
+        "dependsOn": [
+          {
+            "activity": "If_FullReload",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": { "secureInput": false },
+        "userProperties": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Copy_Customer",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true,
+          "parameters": {
+            "SourceServerName": { "value": "@pipeline().parameters.SourceServerName", "type": "Expression" },
+            "SinkServerName": { "value": "@pipeline().parameters.SinkServerName", "type": "Expression" },
+            "CustomerID": { "value": "@pipeline().parameters.CustomerID", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Copy_Dim_Product",
+        "type": "ExecutePipeline",
+        "dependsOn": [
+          {
+            "activity": "If_FullReload",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": { "secureInput": false },
+        "userProperties": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Copy_Product",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true,
+          "parameters": {
+            "SourceServerName": { "value": "@pipeline().parameters.SourceServerName", "type": "Expression" },
+            "SinkServerName": { "value": "@pipeline().parameters.SinkServerName", "type": "Expression" },
+            "CustomerID": { "value": "@pipeline().parameters.CustomerID", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Copy_Dim_Region",
+        "type": "ExecutePipeline",
+        "dependsOn": [
+          {
+            "activity": "If_FullReload",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": { "secureInput": false },
+        "userProperties": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Copy_Region",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true
+        }
+      },
+      {
+        "name": "Copy_Fact_Orders",
+        "type": "ExecutePipeline",
+        "dependsOn": [
+          {
+            "activity": "Copy_Dim_Customer",
+            "dependencyConditions": ["Succeeded"]
+          },
+          {
+            "activity": "Copy_Dim_Product",
+            "dependencyConditions": ["Succeeded"]
+          },
+          {
+            "activity": "Copy_Dim_Region",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": { "secureInput": false },
+        "userProperties": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Copy_Orders",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true,
+          "parameters": {
+            "SourceServerName": { "value": "@pipeline().parameters.SourceServerName", "type": "Expression" },
+            "SinkServerName": { "value": "@pipeline().parameters.SinkServerName", "type": "Expression" },
+            "CustomerID": { "value": "@pipeline().parameters.CustomerID", "type": "Expression" }
+          }
+        }
+      },
+      {
+        "name": "Copy_Fact_Invoices",
+        "type": "ExecutePipeline",
+        "dependsOn": [
+          {
+            "activity": "Copy_Dim_Customer",
+            "dependencyConditions": ["Succeeded"]
+          },
+          {
+            "activity": "Copy_Dim_Product",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": { "secureInput": false },
+        "userProperties": [],
+        "typeProperties": {
+          "pipeline": {
+            "referenceName": "PL_Copy_Invoices",
+            "type": "PipelineReference"
+          },
+          "waitOnCompletion": true
+        }
+      }
+    ],
+    "annotations": []
+  },
+  "type": "Microsoft.DataFactory/factories/pipelines"
+}

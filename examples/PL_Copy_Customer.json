@@ -1,0 +1,110 @@
+{
+  "name": "PL_Copy_Customer",
+  "properties": {
+    "description": "Copy Customer table from source SQL MI to destination SQL DB with full reload upsert.",
+    "parameters": {
+      "SourceServerName": { "type": "String" },
+      "SourceDatabaseName": { "type": "String" },
+      "SinkServerName": { "type": "String" },
+      "SinkDatabaseName": { "type": "String" },
+      "SourceSchemaName": { "type": "String", "defaultValue": "dbo" },
+      "SinkSchemaName": { "type": "String", "defaultValue": "dbo" },
+      "CustomerID": { "type": "String", "defaultValue": "ACME" }
+    },
+    "activities": [
+      {
+        "name": "Copy_Customer",
+        "type": "Copy",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 30,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "userProperties": [],
+        "typeProperties": {
+          "source": {
+            "type": "SqlMISource",
+            "sqlReaderQuery": "SELECT * FROM dbo.Customer",
+            "partitionOption": "None"
+          },
+          "sink": {
+            "type": "AzureSqlSink",
+            "preCopyScript": "DELETE FROM dbo.Customer",
+            "writeBehavior": "insert",
+            "sqlWriterUseTableLock": false
+          },
+          "enableStaging": false
+        },
+        "inputs": [
+          {
+            "referenceName": "DS_Source_SqlMI",
+            "type": "DatasetReference",
+            "parameters": {
+              "SchemaName": "dbo",
+              "TableName": "Customer"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "referenceName": "DS_Sink_SqlDB",
+            "type": "DatasetReference",
+            "parameters": {
+              "SchemaName": "dbo",
+              "TableName": "Customer"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Log_Success",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "Copy_Customer",
+            "dependencyConditions": ["Succeeded"]
+          }
+        ],
+        "policy": {
+          "timeout": "0.00:05:00",
+          "retry": 0
+        },
+        "userProperties": [],
+        "linkedServiceName": {
+          "referenceName": "AzureSqlDatabase1",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "dbo.sp_LogPipelineRun"
+        }
+      },
+      {
+        "name": "Log_Failure",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "Copy_Customer",
+            "dependencyConditions": ["Failed"]
+          }
+        ],
+        "policy": {
+          "timeout": "0.00:05:00",
+          "retry": 0
+        },
+        "userProperties": [],
+        "linkedServiceName": {
+          "referenceName": "AzureSqlDatabase1",
+          "type": "LinkedServiceReference"
+        },
+        "typeProperties": {
+          "storedProcedureName": "dbo.sp_LogPipelineError"
+        }
+      }
+    ],
+    "annotations": []
+  },
+  "type": "Microsoft.DataFactory/factories/pipelines"
+}
